@@ -40,7 +40,7 @@ export default function App() {
         <div className="difficulty-row"><div><span className="eyebrow">CHALLENGE MODE</span><strong>Difficulty</strong></div><div className="difficulty-switch">{['Easy', 'Medium', 'Hard'].map((level) => <button key={level} className={game.difficulty === level ? 'selected' : ''} onClick={() => game.setDifficulty(level)}>{level}</button>)}</div></div>
         <div className="controls-row"><div><span className="eyebrow">HOW TO MOVE</span><strong>Take control</strong><small>Swipe or tap the larger arrow pad</small></div><Controls onDirection={game.changeDirection} disabled={game.status === 'over'} /></div>
       </section>
-      <footer><Zap size={13} /> BUILT FOR THE NEXT HIGH SCORE <span>·</span> PLAY OFFLINE</footer>
+      <footer className="app-footer"><div className="footer-tagline"><Zap size={13} /> BUILT FOR THE NEXT HIGH SCORE <span>·</span> PLAY OFFLINE</div><div className="footer-branding"><span>Powered by <strong>RiyDanJack Technologies</strong></span><span>Developed by <strong>Kommu Bhagavan Das</strong></span></div></footer>
     </main>
   );
 }

@@ -14,3 +14,6 @@
 .direction-btn svg{width:21px;height:21px;stroke-width:2.7}
 .direction-btn:active{background:#b9ff62;color:#14200f;transform:scale(.94)}
 @media(max-width:380px){.dpad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,38px)}.direction-btn{min-width:40px;min-height:38px}}
+
+/* App footer branding */
+.app-footer{flex-direction:column;gap:9px;text-align:center;padding:12px 0 calc(8px + env(safe-area-inset-bottom));line-height:1.6}.footer-tagline{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}.footer-branding{display:flex;flex-direction:column;gap:3px;font-family:'DM Mono',monospace;font-size:9px;letter-spacing:.35px;color:#8994a9}.footer-branding strong{color:var(--lime);font-weight:500}
