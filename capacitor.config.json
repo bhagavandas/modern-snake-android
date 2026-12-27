@@ -1,0 +1,6 @@
+{
+  "appId": "com.riydanjack.neonsnake",
+  "appName": "Neon Snake",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" }
+}
