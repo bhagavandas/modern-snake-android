@@ -15,146 +15,147 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout source code
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
+      # 3. Setup Java 21
       - name: Setup Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # 4. Install Android SDK
       - name: Install Android SDK 36
         run: |
-          sdkmanager "platforms;android-36" \
-                     "build-tools;36.0.0"
-          yes | sdkmanager --licenses || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
+          if [ -z "$SDK_ROOT" ]; then
+            echo "Android SDK not found"
+            exit 1
+          fi
+
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" \
+            -type f -name sdkmanager | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
+
+          echo "SDK Manager: $SDKMANAGER"
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      # 5. Install React dependencies
       - name: Install dependencies
         run: npm install
 
+      # 6. Build React application
       - name: Build React application
         run: npm run build
 
-      - name: Create Android project if missing
+      # 7. Create Capacitor Android project
+      - name: Create Android project
         run: |
           if [ ! -d android ]; then
             npx cap add android
           fi
 
+      # 8. Sync Capacitor
       - name: Sync Android project
         run: npx cap sync android
 
-      - name: Configure Android SDK 36 and Gradle
+      # 9. Configure Android SDK versions
+      - name: Configure Android SDK versions
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           import os
+          import re
 
-          variables = Path("android/variables.gradle")
+          p = Path("android/variables.gradle")
 
-          if not variables.exists():
+          if not p.exists():
               raise SystemExit("android/variables.gradle not found")
 
-          content = variables.read_text()
+          content = p.read_text()
 
-          for key, value in [
+          for name, value in [
               ("minSdkVersion", 24),
               ("compileSdkVersion", 36),
               ("targetSdkVersion", 36),
           ]:
-              pattern = rf'(?m)^(\s*{key}\s*=\s*)\d+'
+              pattern = rf"(?m)^(\s*{name}\s*=\s*)\d+"
               content, count = re.subn(
                   pattern,
-                  rf'\g<1>{value}',
+                  rf"\g<1>{value}",
                   content,
                   count=1
               )
+
               if count != 1:
-                  raise SystemExit(f"Could not update {key}")
+                  raise SystemExit(
+                      f"Could not update {name} in variables.gradle"
+                  )
 
-          variables.write_text(content)
-          print("Android SDK values updated")
+          p.write_text(content)
 
-          root_gradle = Path("android/build.gradle")
-          if not root_gradle.exists():
-              raise SystemExit("android/build.gradle not found")
+          app = Path("android/app/build.gradle")
+          gradle = app.read_text()
 
-          content = root_gradle.read_text()
-
-          content, count = re.subn(
-              r'com\.android\.tools\.build:gradle:[0-9.]+',
-              'com.android.tools.build:gradle:8.9.1',
-              content,
-              count=1
+          match = re.search(
+              r"defaultConfig\s*\{",
+              gradle
           )
 
-          if count != 1:
-              raise SystemExit(
-                  "Could not locate Android Gradle Plugin version"
+          if not match:
+              raise SystemExit("defaultConfig block not found")
+
+          start = match.end()
+          next_block = gradle.find("\n    }", start)
+
+          if next_block == -1:
+              raise SystemExit("Could not locate defaultConfig ending")
+
+          block = gradle[start:next_block]
+
+          version_code = os.environ["BUILD_NUMBER"]
+
+          if re.search(r"versionCode\s+\d+", block):
+              block = re.sub(
+                  r"versionCode\s+\d+",
+                  f"versionCode {version_code}",
+                  block,
+                  count=1
               )
+          else:
+              block = f"\n        versionCode {version_code}" + block
 
-          root_gradle.write_text(content)
+          gradle = gradle[:start] + block + gradle[next_block:]
+          app.write_text(gradle)
 
-          wrapper = Path(
-              "android/gradle/wrapper/gradle-wrapper.properties"
-          )
-
-          if not wrapper.exists():
-              raise SystemExit("Gradle wrapper properties not found")
-
-          content = wrapper.read_text()
-
-          content, count = re.subn(
-              r'gradle-[0-9.]+-(?:all|bin)\.zip',
-              'gradle-8.11.1-all.zip',
-              content,
-              count=1
-          )
-
-          if count != 1:
-              raise SystemExit("Could not update Gradle wrapper")
-
-          wrapper.write_text(content)
-
-          app_gradle = Path("android/app/build.gradle")
-
-          if not app_gradle.exists():
-              raise SystemExit("android/app/build.gradle not found")
-
-          content = app_gradle.read_text()
-
-          build_number = os.environ["BUILD_NUMBER"]
-
-          content, count = re.subn(
-              r'(?m)^(\s*versionCode\s*(?:=\s*)?)\d+',
-              rf'\g<1>{build_number}',
-              content,
-              count=1
-          )
-
-          if count != 1:
-              raise SystemExit("Could not update versionCode")
-
-          app_gradle.write_text(content)
-
-          print("AGP: 8.9.1")
-          print("Gradle: 8.11.1")
+          print("Minimum SDK: 24")
+          print("Compile SDK: 36")
           print("Target SDK: 36")
-          print("Version code:", build_number)
+          print("Version code:", version_code)
           PY
 
+      # 10. Configure signing
       - name: Configure Android signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -162,6 +163,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -e
+
           test -n "$KEYSTORE_BASE64"
           test -n "$KEYSTORE_PASSWORD"
           test -n "$KEY_ALIAS"
@@ -172,6 +175,8 @@ jobs:
             > android/app/neonsnake-upload.jks
 
           test -s android/app/neonsnake-upload.jks
+
+          echo "Keystore successfully decoded"
 
           cat >> android/app/build.gradle <<'EOF'
 
@@ -193,6 +198,7 @@ jobs:
           }
           EOF
 
+      # 11. Build signed AAB
       - name: Build signed Release AAB
         working-directory: android
         env:
@@ -201,8 +207,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew clean bundleRelease
 
+          ./gradlew clean bundleRelease \
+            --no-daemon
+
+      # 12. Verify AAB
       - name: Verify AAB
         run: |
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
@@ -212,9 +221,21 @@ jobs:
             exit 1
           fi
 
+          jarsigner -verify "$AAB"
+
           echo "Signed AAB generated successfully"
+
           ls -lh "$AAB"
 
+      # 13. Upload AAB as workflow artifact
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEON-SNAKE-Signed-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      # 14. Publish GitHub Release
       - name: Publish AAB to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
@@ -223,10 +244,10 @@ jobs:
           body: |
             NEON SNAKE Android Game
 
-            Target SDK: 36
+            Eat. Grow. Don't crash!
 
-            Powered by RiyDanJack Technologies
-            Developed by Kommu Bhagavan Das
+            Powered by RiyDanJack Technologies.
+            Developed by Kommu Bhagavan Das.
 
             Signed Android App Bundle.
           files: android/app/build/outputs/bundle/release/app-release.aab
