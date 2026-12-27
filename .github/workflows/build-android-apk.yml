@@ -21,8 +21,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: '20'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -32,7 +31,7 @@ jobs:
           cache: gradle
 
       - name: Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: Build React application
         run: npm run build
@@ -55,24 +54,24 @@ jobs:
           p = Path("android/variables.gradle")
 
           if not p.exists():
-              raise SystemExit("android/variables.gradle not found")
+              raise SystemExit("variables.gradle not found")
 
-          s = p.read_text()
+          content = p.read_text()
 
-          s, count = re.subn(
+          updated, count = re.subn(
               r'(?m)^(\s*minSdkVersion\s*=\s*)\d+',
               r'\g<1>24',
-              s,
+              content,
               count=1
           )
 
           if count != 1:
               raise SystemExit(
-                  "Could not update minSdkVersion. Check variables.gradle"
+                  "Could not find minSdkVersion declaration"
               )
 
-          p.write_text(s)
-          print("Minimum SDK set to 24")
+          p.write_text(updated)
+          print("Minimum SDK updated to 24")
           PY
 
       - name: Configure Android signing
@@ -124,8 +123,13 @@ jobs:
       - name: Verify AAB
         run: |
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
-          test -s "$AAB"
-          echo "AAB generated successfully"
+
+          if [ ! -s "$AAB" ]; then
+            echo "AAB file not found"
+            exit 1
+          fi
+
+          echo "Signed AAB generated successfully"
           ls -lh "$AAB"
 
       - name: Publish AAB to GitHub Releases
@@ -136,8 +140,8 @@ jobs:
           body: |
             NEON SNAKE Android Game
 
-            Developed by Kommu Bhagavan Das
             Powered by RiyDanJack Technologies
+            Developed by Kommu Bhagavan Das
 
             Signed Android App Bundle.
           files: android/app/build/outputs/bundle/release/app-release.aab
