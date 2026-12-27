@@ -1,5 +1,5 @@
 
-name: Build Snake Android APK
+name: Build NEON SNAKE Signed AAB
 
 on:
   workflow_dispatch:
@@ -35,32 +35,62 @@ jobs:
       - name: Build React application
         run: npm run build
 
-      - name: Setup Android project
-        run: |
-          npm install @capacitor/android
-          npx cap add android
+      - name: Create Android project
+        run: npx cap add android
 
-      - name: Sync Android
+      - name: Sync Android project
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Configure Android signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/neonsnake-upload.jks
+          test -s android/app/neonsnake-upload.jks
+
+          cat >> android/app/build.gradle <<'EOF'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("neonsnake-upload.jks")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+
+      - name: Build signed Release AAB
         working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew bundleRelease
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish AAB to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: snake-v1.0.${{ github.run_number }}
-          name: Modern Snake Android v1.0.${{ github.run_number }}
+          tag_name: neon-snake-v1.0.${{ github.run_number }}
+          name: NEON SNAKE Release v1.0.${{ github.run_number }}
           body: |
-            Modern Snake Android Game
-
+            NEON SNAKE Android Game
             Developed by RiyDanJack Technologies
             Developer: Kommu Bhagavan Das
-
-            Android Debug APK.
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+            Signed Android App Bundle.
+          files: android/app/build/outputs/bundle/release/app-release.aab
           draft: false
           prerelease: false
