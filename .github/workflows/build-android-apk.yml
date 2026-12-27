@@ -24,11 +24,19 @@ jobs:
           node-version: '20'
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-          
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36
+        run: |
+          sdkmanager "platforms;android-36" \
+                     "build-tools;36.0.0"
+          yes | sdkmanager --licenses || true
 
       - name: Install dependencies
         run: npm install
@@ -45,33 +53,106 @@ jobs:
       - name: Sync Android project
         run: npx cap sync android
 
-      - name: Set minimum Android SDK to 24
+      - name: Configure Android SDK 36 and Gradle
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
+          import os
 
-          p = Path("android/variables.gradle")
+          variables = Path("android/variables.gradle")
 
-          if not p.exists():
-              raise SystemExit("variables.gradle not found")
+          if not variables.exists():
+              raise SystemExit("android/variables.gradle not found")
 
-          content = p.read_text()
+          content = variables.read_text()
 
-          updated, count = re.subn(
-              r'(?m)^(\s*minSdkVersion\s*=\s*)\d+',
-              r'\g<1>24',
+          for key, value in [
+              ("minSdkVersion", 24),
+              ("compileSdkVersion", 36),
+              ("targetSdkVersion", 36),
+          ]:
+              pattern = rf'(?m)^(\s*{key}\s*=\s*)\d+'
+              content, count = re.subn(
+                  pattern,
+                  rf'\g<1>{value}',
+                  content,
+                  count=1
+              )
+              if count != 1:
+                  raise SystemExit(f"Could not update {key}")
+
+          variables.write_text(content)
+          print("Android SDK values updated")
+
+          root_gradle = Path("android/build.gradle")
+          if not root_gradle.exists():
+              raise SystemExit("android/build.gradle not found")
+
+          content = root_gradle.read_text()
+
+          content, count = re.subn(
+              r'com\.android\.tools\.build:gradle:[0-9.]+',
+              'com.android.tools.build:gradle:8.9.1',
               content,
               count=1
           )
 
           if count != 1:
               raise SystemExit(
-                  "Could not find minSdkVersion declaration"
+                  "Could not locate Android Gradle Plugin version"
               )
 
-          p.write_text(updated)
-          print("Minimum SDK updated to 24")
+          root_gradle.write_text(content)
+
+          wrapper = Path(
+              "android/gradle/wrapper/gradle-wrapper.properties"
+          )
+
+          if not wrapper.exists():
+              raise SystemExit("Gradle wrapper properties not found")
+
+          content = wrapper.read_text()
+
+          content, count = re.subn(
+              r'gradle-[0-9.]+-(?:all|bin)\.zip',
+              'gradle-8.11.1-all.zip',
+              content,
+              count=1
+          )
+
+          if count != 1:
+              raise SystemExit("Could not update Gradle wrapper")
+
+          wrapper.write_text(content)
+
+          app_gradle = Path("android/app/build.gradle")
+
+          if not app_gradle.exists():
+              raise SystemExit("android/app/build.gradle not found")
+
+          content = app_gradle.read_text()
+
+          build_number = os.environ["BUILD_NUMBER"]
+
+          content, count = re.subn(
+              r'(?m)^(\s*versionCode\s*(?:=\s*)?)\d+',
+              rf'\g<1>{build_number}',
+              content,
+              count=1
+          )
+
+          if count != 1:
+              raise SystemExit("Could not update versionCode")
+
+          app_gradle.write_text(content)
+
+          print("AGP: 8.9.1")
+          print("Gradle: 8.11.1")
+          print("Target SDK: 36")
+          print("Version code:", build_number)
           PY
 
       - name: Configure Android signing
@@ -86,7 +167,9 @@ jobs:
           test -n "$KEY_ALIAS"
           test -n "$KEY_PASSWORD"
 
-          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/neonsnake-upload.jks
+          printf '%s' "$KEYSTORE_BASE64" \
+            | base64 --decode \
+            > android/app/neonsnake-upload.jks
 
           test -s android/app/neonsnake-upload.jks
 
@@ -139,6 +222,8 @@ jobs:
           name: NEON SNAKE v1.0.${{ github.run_number }}
           body: |
             NEON SNAKE Android Game
+
+            Target SDK: 36
 
             Powered by RiyDanJack Technologies
             Developed by Kommu Bhagavan Das
